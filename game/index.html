@@ -1,0 +1,499 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BotArena — replayable sealed-bid duel arena for autonomous bots</title>
+<style>
+  :root {
+    --bg: #0a0e1a; --bg2: #10172b; --panel: #151e36; --panel2: #1a2547;
+    --line: #2a3763; --ink: #eef2ff; --muted: #9aa8d0; --faint: #64719c;
+    --gold: #ffd166; --mint: #2ee6a8; --rose: #ff5470; --sky: #4cc9f0;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: ui-sans-system, system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background:
+      radial-gradient(900px 480px at 18% -10%, rgba(76,201,240,.20), transparent 60%),
+      radial-gradient(900px 520px at 85% -12%, rgba(255,84,112,.16), transparent 60%),
+      radial-gradient(700px 500px at 50% 115%, rgba(46,230,168,.10), transparent 60%),
+      var(--bg);
+    color: var(--ink); min-height: 100vh; display: flex; flex-direction: column;
+  }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+
+  /* ---------- top bar ---------- */
+  header.topbar {
+    display: flex; align-items: center; gap: 18px; padding: 10px 20px;
+    border-bottom: 1px solid var(--line);
+    background: linear-gradient(180deg, rgba(26,37,71,.85), rgba(16,23,43,.65));
+  }
+  .logo { display: flex; align-items: center; gap: 12px; }
+  .logo-mark {
+    width: 38px; height: 38px; border-radius: 10px; position: relative; flex: none;
+    background: linear-gradient(135deg, var(--rose) 0 50%, var(--sky) 50% 100%);
+    box-shadow: 0 0 18px rgba(76,201,240,.45), inset 0 0 0 2px rgba(255,255,255,.25);
+  }
+  .logo-mark::after {
+    content: ""; position: absolute; inset: 11px; border-radius: 50%;
+    background: var(--bg); box-shadow: inset 0 0 0 2px var(--gold);
+  }
+  .logo h1 { margin: 0; font-size: 24px; letter-spacing: .14em; font-weight: 900; }
+  .logo h1 .arena-word { color: var(--gold); }
+  .logo p { margin: 0; font-size: 11.5px; color: var(--muted); letter-spacing: .04em; }
+  nav.tabs { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
+  nav.tabs button {
+    appearance: none; border: 1px solid var(--line); background: var(--panel);
+    color: var(--muted); font: inherit; font-size: 13.5px; font-weight: 700;
+    padding: 8px 14px; border-radius: 999px; cursor: pointer;
+  }
+  nav.tabs button:hover { color: var(--ink); border-color: var(--faint); }
+  nav.tabs button.active {
+    color: #0a0e1a; background: linear-gradient(180deg, #ffe29a, var(--gold));
+    border-color: var(--gold); box-shadow: 0 0 14px rgba(255,209,102,.35);
+  }
+
+  main { flex: 1; padding: 14px 20px 10px; max-width: 1440px; width: 100%; margin: 0 auto; }
+  .view { display: none; }
+  .view.active { display: block; animation: fadein .25s ease; }
+  @keyframes fadein { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+  /* ---------- controls ---------- */
+  .controls {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    background: rgba(21,30,54,.75); border: 1px solid var(--line);
+    border-radius: var(--radius); padding: 10px 14px; margin-bottom: 12px;
+  }
+  .controls label { font-size: 11px; font-weight: 800; letter-spacing: .1em; color: var(--faint); text-transform: uppercase; }
+  select, input[type="number"], input[type="text"], textarea {
+    font: inherit; font-size: 14px; color: var(--ink);
+    background: var(--bg2); border: 1px solid var(--line); border-radius: 9px;
+    padding: 7px 10px; outline: none;
+  }
+  select:focus, input:focus, textarea:focus { border-color: var(--sky); box-shadow: 0 0 0 2px rgba(76,201,240,.25); }
+  input[type="number"] { width: 110px; }
+  .btn {
+    appearance: none; font: inherit; font-size: 14px; font-weight: 800; cursor: pointer;
+    border-radius: 9px; padding: 8px 16px; border: 1px solid var(--line);
+    background: var(--panel2); color: var(--ink);
+  }
+  .btn:hover { border-color: var(--faint); }
+  .btn.primary {
+    background: linear-gradient(180deg, #3ef0b6, #17b98a); color: #04241a; border-color: #2ee6a8;
+    box-shadow: 0 0 16px rgba(46,230,168,.35);
+  }
+  .btn.gold { background: linear-gradient(180deg, #ffe29a, var(--gold)); color: #3a2a00; border-color: var(--gold); }
+  .btn:disabled { opacity: .45; cursor: default; box-shadow: none; }
+  .vs-badge {
+    font-weight: 900; font-style: italic; color: var(--gold); font-size: 17px;
+    text-shadow: 0 0 12px rgba(255,209,102,.6); padding: 0 2px;
+  }
+  .spacer { flex: 1; }
+  .pill {
+    font-size: 12px; font-weight: 800; letter-spacing: .06em; padding: 5px 11px;
+    border-radius: 999px; border: 1px solid var(--line); background: var(--bg2); color: var(--muted);
+  }
+  .pill b { color: var(--ink); }
+
+  /* ---------- arena ---------- */
+  .arena-grid { display: grid; grid-template-columns: 262px 1fr 262px; gap: 14px; align-items: stretch; }
+  .bot-panel {
+    border-radius: 18px; padding: 16px; position: relative; overflow: hidden;
+    background: linear-gradient(180deg, var(--panel2), var(--panel));
+    border: 1px solid var(--line);
+  }
+  .bot-panel::before {
+    content: ""; position: absolute; inset: 0 0 auto 0; height: 5px;
+    background: var(--bot-color, var(--sky));
+    box-shadow: 0 0 18px var(--bot-color, var(--sky));
+  }
+  .bot-panel.winner { border-color: var(--gold); box-shadow: 0 0 26px rgba(255,209,102,.30); }
+  .seat-label { font-size: 11px; font-weight: 900; letter-spacing: .16em; color: var(--faint); }
+  .priority-badge {
+    display: inline-block; margin-left: 8px; font-size: 10.5px; font-weight: 900;
+    letter-spacing: .08em; color: #3a2a00; background: var(--gold);
+    padding: 2px 8px; border-radius: 999px; vertical-align: 1px;
+  }
+  .bot-avatar { display: flex; justify-content: center; padding: 8px 0 2px; }
+  .bot-name { text-align: center; font-size: 30px; font-weight: 900; margin: 2px 0 0; letter-spacing: .02em; }
+  .bot-name .ver { color: var(--bot-color, var(--sky)); font-size: 19px; }
+  .bot-tag { text-align: center; color: var(--muted); font-size: 12.5px; margin: 2px 0 12px; min-height: 30px; }
+  .stat-label { display: flex; justify-content: space-between; font-size: 11px; font-weight: 800; letter-spacing: .1em; color: var(--faint); text-transform: uppercase; margin-top: 10px; }
+  .stat-label b { color: var(--ink); font-size: 13px; letter-spacing: 0; }
+  .capacity-bar { display: grid; grid-template-columns: repeat(24, 1fr); gap: 2.5px; margin-top: 5px; }
+  .capacity-bar i { height: 15px; border-radius: 3px; background: #232f57; display: block; transition: background .4s; }
+  .capacity-bar i.full { background: var(--bot-color, var(--sky)); box-shadow: 0 0 6px var(--bot-color, var(--sky)); }
+  .profit-big { font-size: 34px; font-weight: 900; line-height: 1.05; }
+  .profit-big small { font-size: 12px; color: var(--muted); font-weight: 700; letter-spacing: .08em; }
+  .bot-params { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 12px; }
+  .bot-params span { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 3px 8px; background: rgba(10,14,26,.5); }
+
+  .stage { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .order-card {
+    border-radius: 18px; border: 1px solid var(--line); padding: 16px 20px;
+    background:
+      radial-gradient(480px 180px at 50% -40%, rgba(255,209,102,.14), transparent 65%),
+      linear-gradient(180deg, var(--panel2), var(--panel));
+    text-align: center;
+  }
+  .order-eyebrow { font-size: 11px; font-weight: 900; letter-spacing: .18em; color: var(--gold); }
+  .order-title { font-size: 30px; font-weight: 900; margin: 4px 0 2px; }
+  .order-sub { color: var(--muted); font-size: 14px; }
+  .order-facts { display: flex; justify-content: center; gap: 26px; margin-top: 12px; flex-wrap: wrap; }
+  .fact { text-align: center; }
+  .fact .k { font-size: 10.5px; font-weight: 800; letter-spacing: .14em; color: var(--faint); text-transform: uppercase; }
+  .fact .v { font-size: 24px; font-weight: 900; }
+  .fact .v.ceiling { color: var(--gold); }
+  .fact .v.cost { color: var(--sky); }
+
+  .bid-row { display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; align-items: stretch; }
+  .bid-card {
+    border-radius: 16px; border: 1.5px dashed var(--line); padding: 14px 16px; text-align: center;
+    background: rgba(16,23,43,.8); min-height: 118px; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 4px; transition: all .3s;
+  }
+  .bid-card .who { font-size: 11px; font-weight: 900; letter-spacing: .14em; color: var(--faint); text-transform: uppercase; }
+  .bid-card.sealed .seal {
+    width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center;
+    background: radial-gradient(circle at 35% 30%, #ffe29a, var(--gold) 60%, #c99327);
+    color: #3a2a00; font-weight: 900; font-size: 19px;
+    box-shadow: 0 0 20px rgba(255,209,102,.45); animation: pulse 1.1s ease-in-out infinite;
+  }
+  @keyframes pulse { 50% { transform: scale(1.09); } }
+  .bid-card .sealed-text { color: var(--muted); font-size: 13px; font-weight: 700; letter-spacing: .06em; }
+  .bid-card .bid-price { font-size: 38px; font-weight: 900; line-height: 1; }
+  .bid-card .bid-note { font-size: 12.5px; color: var(--muted); font-weight: 700; }
+  .bid-card.won { border-style: solid; border-color: var(--mint); background: rgba(46,230,168,.10); box-shadow: 0 0 22px rgba(46,230,168,.28); }
+  .bid-card.won .bid-note { color: var(--mint); }
+  .bid-card.lost { opacity: .62; }
+  .bid-card.invalid { border-color: var(--rose); }
+  .bid-card.invalid .bid-note { color: var(--rose); }
+  .bid-vs { align-self: center; font-weight: 900; font-style: italic; color: var(--faint); font-size: 18px; }
+  .verdict { text-align: center; font-size: 16.5px; font-weight: 800; min-height: 24px; }
+  .verdict .unfilled { color: var(--rose); }
+  .verdict .gold { color: var(--gold); }
+
+  .track-wrap { background: rgba(21,30,54,.75); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; }
+  .track-head { display: flex; justify-content: space-between; font-size: 11px; font-weight: 800; letter-spacing: .12em; color: var(--faint); text-transform: uppercase; margin-bottom: 8px; }
+  .order-track { display: grid; grid-template-columns: repeat(12, 1fr); gap: 6px; }
+  .track-cell {
+    border-radius: 9px; border: 1px solid var(--line); background: var(--bg2);
+    padding: 6px 2px 5px; text-align: center; font-size: 11px; color: var(--faint); font-weight: 700;
+  }
+  .track-cell .cell-win { display: block; font-size: 13px; font-weight: 900; color: var(--muted); }
+  .track-cell.current { border-color: var(--gold); color: var(--gold); box-shadow: 0 0 10px rgba(255,209,102,.3); }
+  .track-cell.won-a { background: rgba(255,84,112,.16); border-color: rgba(255,84,112,.55); }
+  .track-cell.won-b { background: rgba(76,201,240,.15); border-color: rgba(76,201,240,.55); }
+  .track-cell.unfilled { background: rgba(255,84,112,.06); border-style: dashed; }
+  .track-cell.unfilled .cell-win { color: var(--rose); }
+
+  .rules-strip {
+    margin-top: 12px; border: 1px solid var(--line); border-radius: var(--radius);
+    background: rgba(16,23,43,.85); padding: 10px 16px; font-size: 13px; color: var(--muted);
+    display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+  }
+  .rules-strip b { color: var(--gold); letter-spacing: .1em; font-size: 11.5px; }
+  .rules-strip .rule { white-space: nowrap; }
+  .rules-strip .dot { color: var(--faint); }
+
+  /* ---------- replay ---------- */
+  .replay-grid { display: grid; grid-template-columns: 340px 1fr; gap: 14px; align-items: start; }
+  .card { background: rgba(21,30,54,.8); border: 1px solid var(--line); border-radius: 18px; padding: 18px; }
+  .card h2 { margin: 0 0 6px; font-size: 18px; }
+  .card p.hint { color: var(--muted); font-size: 13px; margin: 0 0 14px; line-height: 1.5; }
+  .field { margin-bottom: 12px; }
+  .field label { display: block; font-size: 11px; font-weight: 800; letter-spacing: .1em; color: var(--faint); text-transform: uppercase; margin-bottom: 5px; }
+  .field select, .field input, .field textarea { width: 100%; }
+  .field textarea { height: 58px; resize: vertical; font-size: 11.5px; }
+  #view-compare .controls select { max-width: 258px; }
+  .btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .verify-result { margin-top: 12px; font-size: 13.5px; font-weight: 700; border-radius: 10px; padding: 10px 12px; display: none; }
+  .verify-result.ok { display: block; background: rgba(46,230,168,.13); color: var(--mint); border: 1px solid rgba(46,230,168,.5); }
+  .verify-result.bad { display: block; background: rgba(255,84,112,.12); color: #ff8fa5; border: 1px solid rgba(255,84,112,.5); }
+
+  .hash-hero { text-align: center; padding: 22px 18px 16px; }
+  .hash-hero .k { font-size: 11px; font-weight: 900; letter-spacing: .22em; color: var(--faint); text-transform: uppercase; }
+  .seed-huge { font-size: 58px; font-weight: 900; line-height: 1.08; letter-spacing: .02em; }
+  .hash-huge {
+    font-size: 52px; font-weight: 900; line-height: 1.15; letter-spacing: .015em;
+    color: var(--gold); text-shadow: 0 0 26px rgba(255,209,102,.35); word-break: break-all;
+  }
+  .hash-sub { color: var(--muted); font-size: 13.5px; margin-top: 4px; }
+  .scrub-row { display: flex; align-items: center; gap: 12px; margin: 16px 0 6px; }
+  .scrub-row input[type="range"] { flex: 1; accent-color: var(--gold); height: 26px; }
+  .event-now {
+    border: 1px solid var(--gold); background: rgba(255,209,102,.08); border-radius: 12px;
+    padding: 12px 16px; font-size: 16px; font-weight: 700; min-height: 52px;
+    display: flex; align-items: center;
+  }
+  .event-list { margin-top: 12px; max-height: 238px; overflow: auto; border: 1px solid var(--line); border-radius: 12px; }
+  .event-list div { padding: 7px 14px; font-size: 13px; color: var(--muted); border-bottom: 1px solid rgba(42,55,99,.5); cursor: pointer; }
+  .event-list div:last-child { border-bottom: none; }
+  .event-list div:hover { background: rgba(76,201,240,.07); }
+  .event-list div.at { background: rgba(255,209,102,.13); color: var(--ink); font-weight: 700; }
+  .event-list div.done { color: #c6d0f2; }
+  .event-list .seq { color: var(--faint); font-size: 11px; margin-right: 8px; }
+
+  /* ---------- tables / board / compare ---------- */
+  table.standings { width: 100%; border-collapse: collapse; font-size: 15px; }
+  table.standings th {
+    text-align: left; font-size: 11px; letter-spacing: .12em; text-transform: uppercase;
+    color: var(--faint); padding: 10px 12px; border-bottom: 1px solid var(--line);
+  }
+  table.standings td { padding: 10px 12px; border-bottom: 1px solid rgba(42,55,99,.55); }
+  table.standings tr:hover td { background: rgba(76,201,240,.05); }
+  table.standings .rank { font-weight: 900; color: var(--gold); font-size: 17px; width: 44px; }
+  .bot-chip { display: inline-flex; align-items: center; gap: 9px; font-weight: 800; }
+  .bot-dot { width: 15px; height: 15px; border-radius: 4px; flex: none; box-shadow: 0 0 8px currentColor; }
+  .rating { font-weight: 900; font-size: 17px; }
+  .winbar { height: 8px; border-radius: 99px; background: #232f57; overflow: hidden; width: 110px; display: inline-block; vertical-align: middle; margin-right: 8px; }
+  .winbar i { display: block; height: 100%; background: linear-gradient(90deg, var(--sky), var(--mint)); }
+  .board-note { color: var(--muted); font-size: 13px; margin-top: 10px; }
+
+  .compare-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 14px; }
+  .compare-stat { background: rgba(21,30,54,.8); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; text-align: center; }
+  .compare-stat .k { font-size: 10.5px; font-weight: 800; letter-spacing: .13em; color: var(--faint); text-transform: uppercase; }
+  .compare-stat .v { font-size: 27px; font-weight: 900; margin-top: 3px; }
+  .delta-chart { width: 100%; height: auto; display: block; }
+  .snippet-strip {
+    margin-top: 14px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
+  }
+  .snippet-strip .snippet-head {
+    background: var(--panel2); padding: 8px 16px; font-size: 11px; font-weight: 900;
+    letter-spacing: .14em; color: var(--muted); text-transform: uppercase;
+    display: flex; justify-content: space-between;
+  }
+  .snippet-strip pre, .code-block {
+    margin: 0; padding: 14px 18px; overflow: auto; font-size: 13px; line-height: 1.55;
+    background: #0c1226; color: #c9e7ff;
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  .code-block { border-radius: 12px; border: 1px solid var(--line); }
+
+  /* ---------- bot lab ---------- */
+  .lab-grid { display: grid; grid-template-columns: 380px 1fr; gap: 14px; align-items: start; }
+  .slider-field { margin-bottom: 16px; }
+  .slider-field label { display: flex; justify-content: space-between; font-size: 13px; font-weight: 800; margin-bottom: 4px; }
+  .slider-field label output { color: var(--mint); }
+  .slider-field .why { font-size: 12px; color: var(--muted); margin-top: 2px; line-height: 1.45; }
+  .slider-field input[type="range"] { width: 100%; accent-color: var(--mint); height: 24px; }
+  .lab-result { font-size: 16px; line-height: 1.6; }
+  .lab-result .big { font-size: 30px; font-weight: 900; }
+
+  footer.foot { padding: 8px 20px 14px; text-align: center; color: var(--faint); font-size: 12px; }
+  @media (max-width: 980px) {
+    .arena-grid { grid-template-columns: 1fr; }
+    .replay-grid, .lab-grid { grid-template-columns: 1fr; }
+    .compare-stats { grid-template-columns: repeat(2, 1fr); }
+    .hash-huge { font-size: 34px; } .seed-huge { font-size: 40px; }
+  }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="logo">
+    <div class="logo-mark" aria-hidden="true"></div>
+    <div>
+      <h1>BOT<span class="arena-word">ARENA</span></h1>
+      <p>Sealed-bid duels for autonomous bots · every match replayable from its seed</p>
+    </div>
+  </div>
+  <nav class="tabs" id="tabs" aria-label="BotArena screens">
+    <button data-view="arena" class="active">Arena</button>
+    <button data-view="replay">Replay</button>
+    <button data-view="board">Leaderboard</button>
+    <button data-view="compare">Compare versions</button>
+    <button data-view="lab">Bot Lab</button>
+  </nav>
+</header>
+
+<main>
+  <!-- ================= ARENA ================= -->
+  <section class="view active" id="view-arena">
+    <div class="controls">
+      <label for="arena-bot-a">Seat A</label>
+      <select id="arena-bot-a"></select>
+      <span class="vs-badge">VS</span>
+      <label for="arena-bot-b">Seat B</label>
+      <select id="arena-bot-b"></select>
+      <label for="arena-seed">Seed</label>
+      <input type="number" id="arena-seed" value="10025" min="0" step="1">
+      <button class="btn" id="arena-random-seed" title="Pick a random seed">🎲 Seed</button>
+      <span class="spacer"></span>
+      <span class="pill" id="arena-playing-pill">Playing <b>1 of 2</b></span>
+      <label for="arena-speed">Speed</label>
+      <select id="arena-speed">
+        <option value="1600">Slow</option>
+        <option value="950" selected>Normal</option>
+        <option value="420">Fast</option>
+      </select>
+      <button class="btn" id="arena-step">Step ▸</button>
+      <button class="btn" id="arena-reset">Reset</button>
+      <button class="btn primary" id="arena-play">▶ Play duel</button>
+    </div>
+
+    <div class="arena-grid">
+      <div class="bot-panel" id="panel-a"></div>
+      <div class="stage">
+        <div class="order-card" id="order-card"></div>
+        <div class="bid-row">
+          <div class="bid-card" id="bid-a"></div>
+          <div class="bid-vs">vs</div>
+          <div class="bid-card" id="bid-b"></div>
+        </div>
+        <div class="verdict" id="arena-verdict"></div>
+        <div class="track-wrap">
+          <div class="track-head"><span id="track-title">Order sequence</span><span id="track-hash" class="mono"></span></div>
+          <div class="order-track" id="order-track"></div>
+        </div>
+      </div>
+      <div class="bot-panel" id="panel-b"></div>
+    </div>
+
+    <div class="rules-strip" id="rules-strip"></div>
+  </section>
+
+  <!-- ================= REPLAY ================= -->
+  <section class="view" id="view-replay">
+    <div class="replay-grid">
+      <div class="card">
+        <h2>Replay &amp; verify</h2>
+        <p class="hint">A match is fully described by its seed and the two bots. Re-running the
+          engine must reproduce the exact event log — the log hash proves nobody edited it.</p>
+        <div class="field"><label for="replay-bot-a">Seat A bot</label><select id="replay-bot-a"></select></div>
+        <div class="field"><label for="replay-bot-b">Seat B bot</label><select id="replay-bot-b"></select></div>
+        <div class="field"><label for="replay-seed">Seed</label><input type="number" id="replay-seed" value="10025" min="0" step="1"></div>
+        <div class="btn-row">
+          <button class="btn primary" id="replay-load">Load replay</button>
+          <button class="btn gold" id="replay-verify">✓ Verify hash</button>
+        </div>
+        <div class="verify-result" id="replay-verify-result"></div>
+        <div class="field" style="margin-top:16px">
+          <label for="replay-log-text">Event log JSON — export, share, import</label>
+          <textarea id="replay-log-text" class="mono" spellcheck="false" placeholder="Exported log JSON appears here. Paste a log and import it to verify and replay it."></textarea>
+        </div>
+        <div class="btn-row">
+          <button class="btn" id="replay-export">Export log</button>
+          <button class="btn" id="replay-download">Download .json</button>
+          <button class="btn" id="replay-import">Import &amp; verify</button>
+        </div>
+      </div>
+      <div class="card hash-hero">
+        <div class="k">Seed</div>
+        <div class="seed-huge mono" id="replay-seed-huge">—</div>
+        <div class="k" style="margin-top:10px">Log hash</div>
+        <div class="hash-huge mono" id="replay-hash-huge">—</div>
+        <div class="hash-sub" id="replay-hash-sub"></div>
+        <div class="scrub-row">
+          <button class="btn" id="replay-prev">◂</button>
+          <input type="range" id="replay-scrub" min="0" max="0" value="0" step="1" aria-label="Scrub replay events">
+          <button class="btn" id="replay-next">▸</button>
+          <span class="pill" id="replay-position">event 0 / 0</span>
+        </div>
+        <div class="event-now" id="replay-event-now">Load a replay to step through its events.</div>
+        <div class="event-list" id="replay-event-list"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= LEADERBOARD ================= -->
+  <section class="view" id="view-board">
+    <div class="controls">
+      <span style="font-weight:900;font-size:16px">Round-robin leaderboard</span>
+      <span class="pill" id="board-summary">not run yet</span>
+      <span class="spacer"></span>
+      <label for="board-seeds">Seeds per pairing</label>
+      <select id="board-seeds">
+        <option value="20">20</option>
+        <option value="40" selected>40</option>
+        <option value="80">80</option>
+      </select>
+      <button class="btn primary" id="board-run">Run tournament</button>
+    </div>
+    <div class="card" style="padding:6px 10px">
+      <div id="board-table-wrap"><p class="hint" style="padding:14px">Press “Run tournament” — every bot version plays every other across the seed ladder, live in your browser.</p></div>
+    </div>
+    <p class="board-note">Ratings are Elo-style (start 1200, K=24), updated match by match in seed-round order.
+      Average profit is per match across both playings. Greedy old versions often bank fat margins yet lose more
+      duels — the rating rewards winning, not just margin.</p>
+  </section>
+
+  <!-- ================= COMPARE ================= -->
+  <section class="view" id="view-compare">
+    <div class="controls">
+      <span style="font-weight:900;font-size:16px">Version comparison</span>
+      <label for="compare-old">Older</label>
+      <select id="compare-old"></select>
+      <span class="vs-badge">→</span>
+      <label for="compare-new">Newer</label>
+      <select id="compare-new"></select>
+      <label for="compare-seeds">Seeds</label>
+      <select id="compare-seeds">
+        <option value="40">40</option>
+        <option value="60" selected>60</option>
+        <option value="120">120</option>
+      </select>
+      <span class="spacer"></span>
+      <button class="btn primary" id="compare-run">Compare head-to-head</button>
+    </div>
+    <div id="compare-out"></div>
+    <div class="snippet-strip">
+      <div class="snippet-head"><span>Developer interface — the whole contract</span><span class="mono">game/src/bot-strategies.js</span></div>
+      <pre id="compare-snippet"></pre>
+    </div>
+  </section>
+
+  <!-- ================= BOT LAB ================= -->
+  <section class="view" id="view-lab">
+    <div class="lab-grid">
+      <div class="card">
+        <h2>Bot Lab</h2>
+        <p class="hint">Tune the four knobs every shipped bot uses, then throw your creation
+          against a roster bot on any seed. Same engine, same rules, same replay hash.</p>
+        <div class="slider-field">
+          <label>Markup over cost <output id="lab-markup-out"></output></label>
+          <input type="range" id="lab-markup" min="2" max="60" value="22" step="1">
+          <div class="why">Target margin. High markup banks more per win but passes on thin-ceiling orders.</div>
+        </div>
+        <div class="slider-field">
+          <label>Capacity reserve <output id="lab-reserve-out"></output></label>
+          <input type="range" id="lab-reserve" min="0" max="12" value="3" step="1">
+          <div class="why">Units held back for later orders. While guarding the reserve the bot bids pickier.</div>
+        </div>
+        <div class="slider-field">
+          <label>Late-game aggression <output id="lab-aggression-out"></output></label>
+          <input type="range" id="lab-aggression" min="0" max="100" value="60" step="5">
+          <div class="why">How much the markup melts as orders run out — leftover capacity is worthless.</div>
+        </div>
+        <div class="slider-field">
+          <label>Ceiling shave <output id="lab-shave-out"></output></label>
+          <input type="range" id="lab-shave" min="0" max="30" value="6" step="1">
+          <div class="why">When stooping to a low ceiling, shave this far below it to undercut ceiling-huggers.</div>
+        </div>
+        <div class="field"><label for="lab-opponent">Opponent</label><select id="lab-opponent"></select></div>
+        <div class="field"><label for="lab-seed">Seed</label><input type="number" id="lab-seed" value="10025" min="0" step="1"></div>
+        <div class="btn-row">
+          <button class="btn primary" id="lab-run">Run duel</button>
+          <button class="btn" id="lab-sweep">Sweep 60 seeds</button>
+        </div>
+      </div>
+      <div>
+        <div class="card lab-result" id="lab-result">
+          <p class="hint" style="margin:0">Your lab bot is ready. Run a duel to see it fight.</p>
+        </div>
+        <div class="snippet-strip">
+          <div class="snippet-head"><span>Write your own bot</span><span class="mono">decideBid(ctx)</span></div>
+          <pre id="lab-snippet"></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">BotArena runs fully offline — deterministic engine, no accounts, no tracking. Profit is counted in arena credits.</footer>
+
+<script type="module" src="./src/arena-ui.js"></script>
+</body>
+</html>
